@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>charla</title>
+<style>
+  :root { --bg: #0a0a0a; --panel: #161616; --text: #ededed; --soft: #a1a1a1; --line: #2a2a2a; --accent: #7cc4ff; --ok: #3fb950; --bad: #f85149; --hangup: #d93025; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body.in-call { overflow: hidden; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 15px; margin: 24px 0 8px; color: var(--soft); text-transform: uppercase; letter-spacing: .04em; }
+  p { margin: 0 0 12px; }
+  p.sub { color: var(--soft); font-size: 15px; }
+  [hidden] { display: none !important; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  .btn { display: block; width: 100%; min-height: 64px; margin-top: 16px; font-size: 19px; font-weight: 700; border-radius: 14px; border: 0; background: var(--accent); color: #04121f; cursor: pointer; }
+  .btn[disabled] { opacity: .35; cursor: default; }
+  .btn.secondary { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  .error { margin: 16px 0 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--bad); color: var(--bad); background: rgba(248, 81, 73, .08); overflow-wrap: anywhere; }
+  .done { display: flex; gap: 10px; align-items: flex-start; font-size: 19px; font-weight: 600; line-height: 1.3; }
+  .done .tick { color: var(--ok); }
+  .pending { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  .pending .text { font-size: 17px; font-weight: 600; margin-bottom: 4px; overflow-wrap: anywhere; }
+  .pending .num { font-size: 13px; color: var(--soft); margin-bottom: 8px; }
+  .pending textarea { display: block; width: 100%; min-height: 96px; resize: vertical; padding: 10px 12px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+  .pending textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+  .pending .row { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-top: 10px; }
+  .pending button { min-height: 48px; padding: 0 22px; font-size: 16px; font-weight: 600; border-radius: 10px; border: 0; background: var(--accent); color: #04121f; cursor: pointer; }
+  .pending button[disabled] { opacity: .35; cursor: default; }
+  .pending .msg { font-size: 14px; color: var(--soft); }
+  .pending .msg.bad { color: var(--bad); }
+  .pending.sent { border-color: var(--ok); }
+  .pending.sent .msg { color: var(--ok); font-weight: 600; }
+  .pending.sent textarea { opacity: .6; }
+  #layer { position: fixed; inset: 0; z-index: 10; background: #000; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)); overflow: hidden; }
+  #layer .center { flex: 1; width: 100%; max-width: 760px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; overflow-y: auto; }
+  #counter { font-size: 16px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+  #question { font-size: 30px; line-height: 1.25; font-weight: 600; overflow-wrap: anywhere; }
+  #who { display: flex; align-items: center; gap: 10px; font-size: 17px; color: rgba(255, 255, 255, .72); min-height: 28px; }
+  #dot { width: 14px; height: 14px; border-radius: 50%; background: rgba(255, 255, 255, .3); }
+  #who.speaking #dot { background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+  #who.listening #dot { background: var(--ok); }
+  @keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.5); opacity: .6; } }
+  @media (prefers-reduced-motion: reduce) { #who.speaking #dot { animation: none; } }
+  #callNote { min-height: 1.3em; font-size: 15px; color: #ffb4ab; }
+  #hangup { width: 100%; max-width: 760px; min-height: 68px; font-size: 20px; font-weight: 700; border: 0; border-radius: 999px; background: var(--hangup); color: #fff; cursor: pointer; }
+  @media (min-width: 900px) { #question { font-size: 40px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">charla</h1>
+  <p class="sub" id="subtitle"></p>
+  <section id="s1" hidden><button class="btn" id="call"></button></section>
+  <section id="s3" hidden>
+    <div class="card done"><span class="tick" aria-hidden="true">✓</span><span id="doneText"></span></div>
+    <div id="pendingBlock" hidden>
+      <h2 id="pendingTitle"></h2>
+      <p class="sub" id="pendingHelp"></p>
+      <div id="pendingList"></div>
+      <button class="btn secondary" id="callAgain"></button>
+    </div>
+  </section>
+  <div id="errorBox" class="error" role="alert" hidden></div>
+</main>
+
+<div id="layer" hidden>
+  <div class="center">
+    <div id="counter"></div>
+    <div id="question"></div>
+    <div id="who"><span id="dot"></span><span id="whoText"></span></div>
+    <div id="callNote" role="status"></div>
+  </div>
+  <button id="hangup"></button>
+</div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const ID = new URLSearchParams(location.search).get('id') || '';
+const POLL_MS = 5000;
+const INTERRUPT_LEVEL = 0.12;
+const T = {
+  en: {
+    call: 'Call', callN: (n) => `Call (${n})`, newBatch: (n) => `New batch (${n}) — Call`, newBatchTitle: 'New batch',
+    nq: (n) => (n === 1 ? '1 question' : `${n} questions`), intro: (n) => `Your agent has ${n} for you. Answer by speaking, like on a phone call.`,
+    none: 'No pending questions.', elsewhere: 'There is a call in progress in another tab.',
+    done: 'Done: your answers are back with your agent.', pendingTitle: 'Still unanswered',
+    pendingHelp: 'Type them here (your phone keyboard can dictate too) or call again.', callAgain: 'Call again',
+    q: (i) => `Question ${i}`, send: 'Send', sending: 'Sending…', sent: '✓ Sent', sendFail: 'Could not send. Try again.',
+    connecting: 'Connecting…', starting: 'Your agent is about to start…', speaking: 'Speaking', listening: 'Listening', hangup: 'Hang up',
+    of: (i, n) => `${i} of ${n}`, noLink: 'Missing the charla link. Open the one your agent gave you.',
+    down: 'Cannot reach the charla server (is it running?). Retrying.', httpErr: 'The server answered with an error. Retrying.',
+    noMic: 'This browser will not let the page use the microphone (open it at http://127.0.0.1 or http://localhost and allow it).',
+    micDenied: 'No microphone permission. Allow it in the browser and call again.', cut: 'The call was cut.',
+    noConnect: 'Could not connect to the charla server.', failStart: 'Could not start the call.', callProblem: 'There was a problem in the call.',
+    errors: {
+      unknown_session: 'This charla does not exist. Ask your agent for a new link.',
+      no_api_key: 'The server has no GEMINI_API_KEY, so it cannot call. Tell your agent.',
+      call_in_progress: 'There is already a call in progress in another tab. Hang up there and try again.',
+      no_pending_questions: 'There are no questions left to answer in this charla.',
+      internal_error: 'The server failed to start the call. Try again in a moment.',
+    },
+  },
+  es: {
+    call: 'Llamar', callN: (n) => `Llamar (${n})`, newBatch: (n) => `Nueva tanda (${n}) — Llamar`, newBatchTitle: 'Nueva tanda',
+    nq: (n) => (n === 1 ? '1 pregunta' : `${n} preguntas`), intro: (n) => `Tu agente tiene ${n} para ti. Contesta hablando, como en una llamada.`,
+    none: 'No hay preguntas pendientes.', elsewhere: 'Hay una llamada en curso en otra pestaña.',
+    done: 'Listo: tus respuestas ya le han llegado a tu agente.', pendingTitle: 'Quedan sin contestar',
+    pendingHelp: 'Escríbelas aquí (con el teclado del móvil también puedes dictar) o vuelve a llamar.', callAgain: 'Volver a llamar',
+    q: (i) => `Pregunta ${i}`, send: 'Enviar', sending: 'Enviando…', sent: '✓ Enviada', sendFail: 'No se ha podido enviar. Prueba otra vez.',
+    connecting: 'Conectando…', starting: 'Tu agente va a empezar…', speaking: 'Habla', listening: 'Te escucho', hangup: 'Colgar',
+    of: (i, n) => `${i} de ${n}`, noLink: 'Falta el enlace de la charla. Abre el que te dio tu agente.',
+    down: 'No se puede hablar con el servidor de charla (¿está arrancado?). Se reintenta solo.', httpErr: 'El servidor ha respondido con un error. Se reintenta solo.',
+    noMic: 'Este navegador no deja usar el micrófono aquí (ábrela en http://127.0.0.1 o http://localhost y acepta el permiso).',
+    micDenied: 'No hay permiso de micrófono. Acéptalo en el navegador y vuelve a llamar.', cut: 'Se ha cortado la llamada.',
+    noConnect: 'No se ha podido conectar con el servidor de charla.', failStart: 'No se ha podido empezar la llamada.', callProblem: 'Ha habido un problema en la llamada.',
+    errors: {
+      unknown_session: 'Esta charla no existe. Pide a tu agente un enlace nuevo.',
+      no_api_key: 'El servidor no tiene GEMINI_API_KEY, así que no puede llamar. Díselo a tu agente.',
+      call_in_progress: 'Ya hay una llamada en curso en otra pestaña. Cuelga allí y vuelve a probar.',
+      no_pending_questions: 'No quedan preguntas por contestar en esta charla.',
+      internal_error: 'El servidor ha fallado al empezar la llamada. Prueba otra vez en un momento.',
+    },
+  },
+};
+const L = T[(navigator.language || 'en').toLowerCase().startsWith('es') ? 'es' : 'en'];
+document.documentElement.lang = L === T.es ? 'es' : 'en';
+const WORKLET = `class Capture extends AudioWorkletProcessor { process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; } } registerProcessor('charla-capture', Capture);`;
+
+let charla = null;
+let batchSeen = 0;
+let call = null;
+const drafts = new Map();
+
+$('doneText').textContent = L.done;
+$('pendingTitle').textContent = L.pendingTitle;
+$('pendingHelp').textContent = L.pendingHelp;
+$('callAgain').textContent = L.callAgain;
+$('hangup').textContent = L.hangup;
+
+function showError(text) { const e = $('errorBox'); e.textContent = text || ''; e.hidden = !text; }
+function screen(which) { $('s1').hidden = which !== 's1'; $('s3').hidden = which !== 's3'; }
+
+function paint() {
+  if (!charla) return;
+  const pending = charla.pending || [];
+  const active = pending.filter((p) => p.batch === charla.activeBatch);
+  const isNewBatch = charla.state === 'waiting' && active.length > 0 && charla.activeBatch > batchSeen && batchSeen > 0;
+  if (charla.state === 'hung_up') {
+    screen('s3');
+    $('title').textContent = 'charla';
+    $('subtitle').textContent = '';
+    paintPending(pending, active.length > 0);
+  } else {
+    screen('s1');
+    const n = active.length;
+    $('title').textContent = isNewBatch ? L.newBatchTitle : 'charla';
+    $('subtitle').textContent = charla.state === 'in_call' ? L.elsewhere : n === 0 ? L.none : L.intro(L.nq(n));
+    $('call').textContent = isNewBatch ? L.newBatch(L.nq(n)) : n > 0 ? L.callN(L.nq(n)) : L.call;
+    $('call').disabled = charla.state !== 'waiting' || n === 0 || !!call;
+  }
+  if (charla.state === 'waiting' && active.length > 0) batchSeen = charla.activeBatch;
+  if (charla.state === 'hung_up') batchSeen = Math.max(batchSeen, charla.activeBatch);
+}
+
+function paintPending(pending, canCall) {
+  const box = $('pendingList');
+  const keys = new Set(pending.map((p) => `${p.batch}-${p.index}`));
+  for (const el of [...box.children]) if (!keys.has(el.dataset.key) && !el.classList.contains('sent')) el.remove();
+  for (const p of pending) {
+    const key = `${p.batch}-${p.index}`;
+    if (!box.querySelector(`[data-key="${key}"]`)) box.appendChild(pendingCard(p, key));
+  }
+  $('pendingBlock').hidden = pending.length === 0 && box.children.length === 0;
+  $('callAgain').hidden = !canCall;
+  $('callAgain').disabled = !!call;
+}
+
+function pendingCard(p, key) {
+  const el = document.createElement('div');
+  el.className = 'pending';
+  el.dataset.key = key;
+  const num = document.createElement('div'); num.className = 'num'; num.textContent = L.q(p.index);
+  const text = document.createElement('div'); text.className = 'text'; text.textContent = p.text;
+  const area = document.createElement('textarea');
+  area.rows = 3;
+  area.setAttribute('aria-label', p.text);
+  area.value = drafts.get(key) || '';
+  const row = document.createElement('div'); row.className = 'row';
+  const msg = document.createElement('span'); msg.className = 'msg';
+  const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = L.send;
+  btn.disabled = area.value.trim() === '';
+  area.addEventListener('input', () => { drafts.set(key, area.value); btn.disabled = area.value.trim() === ''; });
+  btn.addEventListener('click', () => sendWritten(p, el, area, btn, msg));
+  row.append(msg, btn);
+  el.append(num, text, area, row);
+  return el;
+}
+
+async function sendWritten(p, el, area, btn, msg) {
+  const text = area.value.trim();
+  if (!text) return;
+  btn.disabled = true; area.disabled = true;
+  msg.className = 'msg'; msg.textContent = L.sending;
+  try {
+    const r = await fetch(`/api/charla/${encodeURIComponent(ID)}/written`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ index: p.index, text, batch: p.batch }) });
+    if (!r.ok) throw new Error('http');
+    charla = await r.json();
+    el.classList.add('sent');
+    msg.textContent = L.sent;
+    btn.hidden = true;
+    drafts.delete(el.dataset.key);
+    paint();
+  } catch (e) {
+    area.disabled = false; btn.disabled = false;
+    msg.className = 'msg bad'; msg.textContent = L.sendFail;
+  }
+}
+
+async function load() {
+  if (!/^[A-Za-z0-9_-]{6,64}$/.test(ID)) { showError(L.noLink); return false; }
+  let r;
+  try { r = await fetch(`/api/charla/${encodeURIComponent(ID)}`, { cache: 'no-store' }); }
+  catch (e) { showError(L.down); return false; }
+  if (r.status === 404) { showError(L.errors.unknown_session); screen(''); return false; }
+  if (!r.ok) { showError(L.httpErr); return false; }
+  showError('');
+  charla = await r.json();
+  if (!call) paint();
+  return true;
+}
+
+setInterval(() => { if (!call && !document.hidden) load().catch(() => {}); }, POLL_MS);
+
+/* ---------- audio ---------- */
+function toPcm16(samples, fromHz, toHz) {
+  const ratio = fromHz / toHz;
+  const outArr = new Int16Array(Math.floor(samples.length / ratio));
+  for (let i = 0; i < outArr.length; i++) {
+    const a = Math.floor(i * ratio);
+    const b = Math.min(samples.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    for (let j = a; j < b; j++) sum += samples[j];
+    const v = Math.max(-1, Math.min(1, sum / Math.max(1, b - a)));
+    outArr[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+  }
+  return outArr;
+}
+
+function play(data) {
+  const pcm = new Int16Array(data);
+  if (pcm.length === 0) return;
+  const ctx = call.ctx;
+  const buffer = ctx.createBuffer(1, pcm.length, call.outHz);
+  const ch = buffer.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 0x8000;
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.connect(ctx.destination);
+  const now = ctx.currentTime;
+  if (call.next < now) call.next = now + 0.05;
+  src.start(call.next);
+  call.next += buffer.duration;
+  call.sources.add(src);
+  const c = call;
+  src.onended = () => c.sources.delete(src);
+}
+
+function cutAudio() {
+  for (const s of call.sources) { try { s.stop(); } catch (e) { void e; } }
+  call.sources.clear();
+  call.next = 0;
+}
+
+/* ---------- call ---------- */
+function indicator() {
+  if (!call) return;
+  const w = $('who');
+  if (!call.ready) { w.className = ''; $('whoText').textContent = L.connecting; return; }
+  const speaking = call.next > call.ctx.currentTime;
+  w.className = speaking ? 'speaking' : 'listening';
+  $('whoText').textContent = speaking ? L.speaking : L.listening;
+}
+
+function start() {
+  if (call) return;
+  showError('');
+  let ctx, askingMic;
+  try {
+    ctx = new AudioContext();
+    askingMic = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) {
+    showError(L.noMic);
+    if (ctx) ctx.close().catch(() => {});
+    return;
+  }
+  call = { ws: null, ctx, mic: null, node: null, sources: new Set(), next: 0, inHz: 16000, outHz: 24000, ready: false, reason: null, error: null };
+  $('layer').hidden = false;
+  document.body.classList.add('in-call');
+  $('question').textContent = L.connecting;
+  $('counter').textContent = '';
+  $('callNote').textContent = '';
+  $('call').disabled = true;
+  call.clock = setInterval(indicator, 150);
+  indicator();
+  ctx.resume().catch(() => {});
+  connect(askingMic).catch(() => { if (call && !call.error) call.error = L.failStart; end(); });
+}
+
+async function connect(askingMic) {
+  const c = call;
+  try { c.mic = await askingMic; } catch (e) { c.error = L.micDenied; end(); return; }
+  if (call !== c) { for (const t of c.mic.getTracks()) t.stop(); return; }
+  const ctx = c.ctx;
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?id=${encodeURIComponent(ID)}`);
+  ws.binaryType = 'arraybuffer';
+  c.ws = ws;
+  ws.onmessage = (ev) => receive(ev, c);
+  ws.onclose = (ev) => {
+    if (call !== c) return;
+    if (ev.reason && ev.reason !== 'end' && ev.reason !== 'hung_up') c.error = L.errors[ev.reason] || L.cut;
+    else if (!c.ready && !ev.reason) c.error = L.noConnect;
+    else if (c.ready && c.reason === null && ev.code !== 1000) c.error = L.cut;
+    end();
+  };
+  const mod = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+  await ctx.audioWorklet.addModule(mod);
+  if (call !== c) return;
+  const node = new AudioWorkletNode(ctx, 'charla-capture');
+  ctx.createMediaStreamSource(c.mic).connect(node);
+  c.node = node;
+  let chunks = [];
+  let size = 0;
+  node.port.onmessage = (ev) => {
+    if (call !== c || !c.ready || ws.readyState !== WebSocket.OPEN) return;
+    const s = ev.data;
+    let energy = 0;
+    for (let i = 0; i < s.length; i++) energy += s[i] * s[i];
+    // While the agent speaks the mic is muted (no echo), unless you talk over it loudly enough.
+    const mute = c.next > ctx.currentTime && Math.sqrt(energy / s.length) < INTERRUPT_LEVEL;
+    chunks.push(mute ? new Float32Array(s.length) : s);
+    size += s.length;
+    if (size < ctx.sampleRate * 0.04) return;
+    const all = new Float32Array(size);
+    let off = 0;
+    for (const ch of chunks) { all.set(ch, off); off += ch.length; }
+    chunks = []; size = 0;
+    ws.send(toPcm16(all, ctx.sampleRate, c.inHz).buffer);
+  };
+}
+
+function receive(ev, c) {
+  if (call !== c) return;
+  if (typeof ev.data !== 'string') { if (c.ready) play(ev.data); return; }
+  let m;
+  try { m = JSON.parse(ev.data); } catch (e) { return; }
+  if (m.type === 'ready') {
+    c.ready = true;
+    if (m.inHz) c.inHz = m.inHz;
+    if (m.outHz) c.outHz = m.outHz;
+    $('question').textContent = L.starting;
+    indicator();
+  } else if (m.type === 'question') {
+    $('counter').textContent = L.of(m.index, m.total);
+    $('question').textContent = m.text;
+  } else if (m.type === 'interrupted') cutAudio();
+  else if (m.type === 'error') {
+    const text = L.errors[m.code] || L.callProblem;
+    $('callNote').textContent = text;
+    c.error = text;
+  } else if (m.type === 'hungup') {
+    c.reason = m.reason || 'hung_up';
+    // A call that never got ready failed to start: show why (e.g. provider_closed:… from Gemini).
+    c.error = c.ready ? null : `${L.failStart} (${c.reason})`;
+  }
+}
+
+function hangup() {
+  if (!call) return;
+  const c = call;
+  if (c.ws && c.ws.readyState === WebSocket.OPEN && c.ready) {
+    c.ws.send(JSON.stringify({ type: 'hangup' }));
+    setTimeout(() => { if (call === c) end(); }, 3000);
+  } else {
+    if (c.ws) c.ws.close(1000, 'hung_up');
+    end();
+  }
+}
+
+function end() {
+  if (!call) return;
+  const c = call;
+  call = null;
+  clearInterval(c.clock);
+  if (c.ws && c.ws.readyState <= WebSocket.OPEN) c.ws.close(1000, 'end');
+  if (c.mic) for (const t of c.mic.getTracks()) t.stop();
+  for (const s of c.sources) { try { s.stop(); } catch (e) { void e; } }
+  if (c.node) { try { c.node.port.onmessage = null; c.node.disconnect(); } catch (e) { void e; } }
+  c.ctx.close().catch(() => {});
+  $('layer').hidden = true;
+  document.body.classList.remove('in-call');
+  refreshAfterCall(c.error, 0);
+}
+
+// The server saves "hung_up" a moment after closing the socket: retry for a few seconds.
+async function refreshAfterCall(error, attempt) {
+  const ok = await load().catch(() => false);
+  if (ok && charla.state === 'in_call' && attempt < 6) { setTimeout(() => refreshAfterCall(error, attempt + 1), 1000); return; }
+  if (error) showError(error);
+  else if (ok) paint();
+}
+
+$('call').addEventListener('click', start);
+$('callAgain').addEventListener('click', start);
+$('hangup').addEventListener('click', hangup);
+window.addEventListener('pagehide', () => { if (call) end(); });
+load().catch(() => showError(L.down));
+</script>
+</body>
+</html>

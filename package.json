@@ -1,0 +1,15 @@
+{
+  "name": "charla",
+  "version": "1.0.0",
+  "description": "Your AI agent asks its questions out loud (Gemini Live) and gets your literal spoken answers back in the session.",
+  "license": "MIT",
+  "author": "Adrià Martínez",
+  "private": true,
+  "type": "module",
+  "bin": { "charla": "charla.mjs" },
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node lib/node-check.mjs && node --test test/*.test.mjs",
+    "demo": "bash demo/demo.sh"
+  }
+}
